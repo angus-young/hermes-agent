@@ -4937,7 +4937,10 @@ class GatewayRunner:
             logger.warning("kanban notifier: kanban_db not importable; notifier disabled")
             return
 
-        TERMINAL_KINDS = ("completed", "blocked", "gave_up", "crashed", "timed_out")
+        TERMINAL_KINDS = (
+            "approval_requested", "unblocked", "completed", "blocked",
+            "gave_up", "crashed", "timed_out",
+        )
         # Subscriptions are removed only when the task reaches a truly final
         # status (done / archived). We used to also unsub on any terminal
         # event kind (gave_up / crashed / timed_out / blocked), but that
@@ -5103,7 +5106,20 @@ class GatewayRunner:
                         # chat subscribes to many tasks) legible at a glance.
                         who = (task.assignee if task and task.assignee else None)
                         tag = f"@{who} " if who else ""
-                        if kind == "completed":
+                        if kind == "approval_requested":
+                            msg = (
+                                f"🛂 {tag}Kanban {sub['task_id']} awaiting approval"
+                                f" — {title}\n"
+                                f"Next: approve with `/kanban unblock {sub['task_id']}` "
+                                f"or inspect with `/kanban show {sub['task_id']}`."
+                            )
+                        elif kind == "unblocked":
+                            msg = (
+                                f"✅ {tag}Kanban {sub['task_id']} approved"
+                                f" — {title}\n"
+                                "Next: dispatcher will pick it up when dependencies are clear."
+                            )
+                        elif kind == "completed":
                             # Prefer the run's summary (the worker's
                             # intentional human-facing handoff, carried
                             # in the event payload), then fall back to
@@ -5123,6 +5139,18 @@ class GatewayRunner:
                                 f"✔ {tag}Kanban {sub['task_id']} done"
                                 f" — {title}{handoff}"
                             )
+                            if task:
+                                try:
+                                    child_ids = []
+                                    conn2 = _kb.connect(board=board_slug)
+                                    try:
+                                        child_ids = _kb.child_ids(conn2, sub["task_id"])
+                                    finally:
+                                        conn2.close()
+                                    if child_ids:
+                                        msg += f"\nNext: child task(s): {', '.join(child_ids[:5])}"
+                                except Exception:
+                                    pass
                         elif kind == "blocked":
                             reason = ""
                             if ev.payload and ev.payload.get("reason"):

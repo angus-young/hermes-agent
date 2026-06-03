@@ -1827,6 +1827,12 @@ DEFAULT_CONFIG = {
         # worker process (if still running host-locally) is terminated
         # before the reclaim.  0 disables stale detection entirely.
         "dispatch_stale_timeout_seconds": 14400,
+        # Human approval gate for newly-created executable tasks. When true,
+        # non-triage Kanban cards are created in `blocked` with an
+        # `approval_requested` event; a human must run `/kanban unblock <id>`
+        # (or `hermes kanban unblock <id>`) before the dispatcher can claim
+        # them. Defaults off for backward compatibility.
+        "approval_required": False,
     },
 
     # execute_code settings — controls the tool used for programmatic tool calls.

@@ -791,6 +791,41 @@ def test_create_stamps_session_id_from_env(monkeypatch, worker_env):
         conn.close()
 
 
+def test_create_auto_subscribes_originating_discord_context(monkeypatch, worker_env):
+    from gateway.session_context import clear_session_vars, set_session_vars
+    from tools import kanban_tools as kt
+    from hermes_cli import kanban_db as kb
+
+    tokens = set_session_vars(
+        platform="discord",
+        chat_id="channel-123",
+        thread_id="thread-456",
+        user_id="user-789",
+    )
+    try:
+        out = kt._handle_create({
+            "title": "from discord",
+            "assignee": "peer",
+            "parents": [worker_env],
+        })
+    finally:
+        clear_session_vars(tokens)
+
+    d = json.loads(out)
+    assert d["ok"] is True
+    conn = kb.connect()
+    try:
+        subs = kb.list_notify_subs(conn, d["task_id"])
+    finally:
+        conn.close()
+
+    assert len(subs) == 1
+    assert subs[0]["platform"] == "discord"
+    assert subs[0]["chat_id"] == "channel-123"
+    assert subs[0]["thread_id"] == "thread-456"
+    assert subs[0]["user_id"] == "user-789"
+
+
 def test_create_session_id_arg_overrides_env(monkeypatch, worker_env):
     """An explicit ``session_id`` arg from the model wins over the env
     propagation. Edge case but exercised: a tool call could carry a

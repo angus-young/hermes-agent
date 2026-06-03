@@ -581,6 +581,46 @@ def test_notify_cursor_advances(kanban_home):
         conn.close()
 
 
+def test_approval_gate_blocks_new_executable_tasks_and_emits_event(kanban_home, monkeypatch):
+    monkeypatch.setenv("HERMES_KANBAN_APPROVAL_REQUIRED", "1")
+    conn = kb.connect()
+    try:
+        tid = kb.create_task(conn, title="needs human gate", assignee="worker")
+        task = kb.get_task(conn, tid)
+        events = kb.list_events(conn, tid)
+    finally:
+        conn.close()
+
+    assert task is not None
+    assert task.status == "blocked"
+    assert [e.kind for e in events] == ["created", "approval_requested"]
+    approval = events[1]
+    assert approval.payload["reason"] == "kanban.approval_required"
+    assert approval.payload["assignee"] == "worker"
+
+
+def test_approval_gate_skips_triage_and_manual_blocked_without_double_event(kanban_home, monkeypatch):
+    monkeypatch.setenv("HERMES_KANBAN_APPROVAL_REQUIRED", "1")
+    conn = kb.connect()
+    try:
+        triage_id = kb.create_task(conn, title="specifier lane", assignee="worker", triage=True)
+        blocked_id = kb.create_task(conn, title="already blocked", assignee="worker", initial_status="blocked")
+
+        triage = kb.get_task(conn, triage_id)
+        blocked = kb.get_task(conn, blocked_id)
+        triage_events = kb.list_events(conn, triage_id)
+        blocked_events = kb.list_events(conn, blocked_id)
+    finally:
+        conn.close()
+
+    assert triage is not None
+    assert blocked is not None
+    assert triage.status == "triage"
+    assert blocked.status == "blocked"
+    assert "approval_requested" not in [e.kind for e in triage_events]
+    assert "approval_requested" not in [e.kind for e in blocked_events]
+
+
 def test_notify_claim_is_single_owner_and_rewindable(kanban_home):
     conn1 = kb.connect()
     conn2 = kb.connect()

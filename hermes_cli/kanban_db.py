@@ -102,6 +102,25 @@ VALID_WORKSPACE_KINDS = {"scratch", "worktree", "dir"}
 KNOWN_TOOLSET_NAMES = frozenset(name.casefold() for name in get_toolset_names())
 _IS_WINDOWS = sys.platform == "win32"
 
+
+def approval_required_for_new_tasks() -> bool:
+    """Return true when config/env requires a human gate before dispatch.
+
+    Environment override is intentionally simple for Docker fleets:
+    ``HERMES_KANBAN_APPROVAL_REQUIRED=1`` enables, ``0`` disables. When unset,
+    ``kanban.approval_required`` in config.yaml is authoritative. Fail closed to
+    the historical behavior (False) if config loading is unavailable.
+    """
+    raw = os.environ.get("HERMES_KANBAN_APPROVAL_REQUIRED")
+    if raw is not None and raw.strip():
+        return raw.strip().lower() in {"1", "true", "yes", "on"}
+    try:
+        from hermes_cli.config import load_config
+        cfg = load_config() or {}
+        return bool((cfg.get("kanban") or {}).get("approval_required", False))
+    except Exception:
+        return False
+
 # A running task's claim is valid for 15 minutes by default; after that the
 # next dispatcher tick reclaims it. Workers that outlive this window should
 # call ``heartbeat_claim(task_id)`` periodically. In practice most kanban
@@ -2119,6 +2138,11 @@ def create_task(
             return row["id"]
 
     now = int(time.time())
+    approval_gate = (
+        approval_required_for_new_tasks()
+        and not triage
+        and initial_status != "blocked"
+    )
 
     # Resolve workspace_path from board-level default_workdir when the
     # caller did not specify one explicitly. Board defaults represent
@@ -2144,7 +2168,7 @@ def create_task(
                 # Determine task status from parent status, unless the caller
                 # parks it directly in blocked for human-ops review or in
                 # triage for a specifier.
-                if initial_status == "blocked":
+                if initial_status == "blocked" or approval_gate:
                     task_status = "blocked"
                     if parents:
                         missing = _find_missing_parents(conn, parents)
@@ -2223,6 +2247,18 @@ def create_task(
                         "goal_mode": bool(goal_mode) or None,
                     },
                 )
+                if approval_gate:
+                    _append_event(
+                        conn,
+                        task_id,
+                        "approval_requested",
+                        {
+                            "assignee": assignee,
+                            "parents": list(parents),
+                            "tenant": tenant,
+                            "reason": "kanban.approval_required",
+                        },
+                    )
             return task_id
         except sqlite3.IntegrityError:
             if attempt == 1:

@@ -62,7 +62,7 @@ def _unseen_terminal_events(tid):
             task_id=tid,
             platform="telegram",
             chat_id="chat-1",
-            kinds=["completed", "blocked", "gave_up", "crashed", "timed_out"],
+            kinds=["approval_requested", "unblocked", "completed", "blocked", "gave_up", "crashed", "timed_out"],
         )
         return events
     finally:
@@ -86,6 +86,39 @@ def test_kanban_notifier_dedupes_board_slugs_pointing_to_same_db(tmp_path, monke
     assert len(adapter.sent) == 1
     assert "Kanban" in adapter.sent[0]["text"]
     assert tid in adapter.sent[0]["text"]
+
+
+def test_kanban_notifier_sends_approval_requested_and_unblocked_updates(tmp_path, monkeypatch):
+    db_path = tmp_path / "approval-notifier.db"
+    monkeypatch.setenv("HERMES_KANBAN_DB", str(db_path))
+    monkeypatch.setenv("HERMES_KANBAN_APPROVAL_REQUIRED", "1")
+    kb.init_db()
+
+    conn = kb.connect()
+    try:
+        tid = kb.create_task(conn, title="human gated work", assignee="worker")
+        kb.add_notify_sub(conn, task_id=tid, platform="telegram", chat_id="chat-1")
+    finally:
+        conn.close()
+
+    adapter = RecordingAdapter()
+    asyncio.run(_run_one_notifier_tick(monkeypatch, _make_runner(adapter)))
+
+    assert len(adapter.sent) == 1
+    assert "awaiting approval" in adapter.sent[0]["text"]
+    assert f"/kanban unblock {tid}" in adapter.sent[0]["text"]
+
+    conn = kb.connect()
+    try:
+        kb.unblock_task(conn, tid)
+    finally:
+        conn.close()
+
+    asyncio.run(_run_one_notifier_tick(monkeypatch, _make_runner(adapter)))
+
+    assert len(adapter.sent) == 2
+    assert "approved" in adapter.sent[1]["text"]
+    assert "dispatcher will pick it up" in adapter.sent[1]["text"]
 
 
 def test_kanban_notifier_claim_prevents_second_watcher_send(tmp_path, monkeypatch):

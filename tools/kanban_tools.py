@@ -720,6 +720,43 @@ def _handle_comment(args: dict, **kw) -> str:
         return tool_error(f"kanban_comment: {e}")
 
 
+def _session_env(name: str, default: str = "") -> str:
+    try:
+        from gateway.session_context import get_session_env
+        return get_session_env(name, default)
+    except Exception:
+        return os.environ.get(name, default)
+
+
+def _maybe_subscribe_origin(conn, kb_module, task_id: str) -> None:
+    """Subscribe the originating gateway chat to a tool-created task.
+
+    `/kanban create` already auto-subscribes in the gateway command handler.
+    Agent-created cards use the structured `kanban_create` tool instead, so
+    they need to read the same per-message session context directly.
+    """
+    platform = (_session_env("HERMES_SESSION_PLATFORM", "") or "").lower()
+    chat_id = _session_env("HERMES_SESSION_CHAT_ID", "") or ""
+    if not platform or not chat_id:
+        return
+    thread_id = _session_env("HERMES_SESSION_THREAD_ID", "") or None
+    user_id = _session_env("HERMES_SESSION_USER_ID", "") or None
+    try:
+        from hermes_cli.profiles import get_active_profile_name
+        notifier_profile = get_active_profile_name() or os.environ.get("HERMES_PROFILE") or None
+    except Exception:
+        notifier_profile = os.environ.get("HERMES_PROFILE") or None
+    kb_module.add_notify_sub(
+        conn,
+        task_id=task_id,
+        platform=platform,
+        chat_id=str(chat_id),
+        thread_id=str(thread_id) if thread_id else None,
+        user_id=str(user_id) if user_id else None,
+        notifier_profile=notifier_profile,
+    )
+
+
 def _handle_create(args: dict, **kw) -> str:
     """Create a child task. Orchestrator workers use this to fan out.
 
@@ -799,6 +836,7 @@ def _handle_create(args: dict, **kw) -> str:
                 session_id=session_id,
             )
             new_task = kb.get_task(conn, new_tid)
+            _maybe_subscribe_origin(conn, kb, new_tid)
             return _ok(
                 task_id=new_tid,
                 status=new_task.status if new_task else None,
