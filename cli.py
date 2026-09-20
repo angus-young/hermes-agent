@@ -4136,7 +4136,8 @@ _TRANSIENT_PROVIDER_REASONS = frozenset({
 # ``upstream_blocked`` (a WAF/CDN refusing the SDK's User-Agent) is terminal too: only a
 # header change heals it, never a retry.
 _TERMINAL_PROVIDER_REASONS = frozenset({
-    "auth", "auth_permanent", "model_not_found", "ssl_cert_verification", "upstream_blocked",
+    "auth", "auth_permanent", "model_not_found", "model_entitlement",
+    "ssl_cert_verification", "upstream_blocked",
 })
 
 

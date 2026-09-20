@@ -54,7 +54,10 @@ def test_dispatcher_spawned_worker_signals_a_provider_outage_not_a_protocol_viol
 
 
 @pytest.mark.parametrize(
-    "reason", ["auth", "auth_permanent", "model_not_found", "ssl_cert_verification", "upstream_blocked"]
+    "reason", [
+        "auth", "auth_permanent", "model_not_found", "model_entitlement",
+        "ssl_cert_verification", "upstream_blocked",
+    ]
 )
 def test_dispatcher_spawned_worker_signals_a_terminal_provider_error(monkeypatch, reason):
     """A revoked credential / missing model / WAF User-Agent block cannot be retried into working:
